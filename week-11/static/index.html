@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+
+    <title>Experiment 11 - Sampling Strategies</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 30px auto;
+            padding: 15px;
+        }
+
+        select, input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            font-size: 16px;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+        }
+
+        .knob {
+            margin: 18px 0;
+        }
+
+        label {
+            display: inline-block;
+            width: 130px;
+            font-weight: bold;
+        }
+
+        input[type="range"] {
+            width: 300px;
+            max-width: 60%;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 16px;
+            margin: 10px 10px 10px 0;
+            cursor: pointer;
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 20px;
+        }
+
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #eeeeee;
+        }
+
+        .kept {
+            background-color: #dcfce7;
+        }
+
+        .cut {
+            background-color: #fee2e2;
+        }
+
+        .box {
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>Experiment 11: Sampling Strategies in LLMs</h2>
+
+    <p>Temperature, Top-K, Top-P and Greedy Decoding</p>
+
+    <h3>Select a Question</h3>
+
+    <select id="pick"
+        onchange="document.getElementById('q').value=this.value">
+    </select>
+
+    <input type="text"
+           id="q"
+           value="Which data structure follows LIFO (last in, first out) order?">
+
+    <div class="knob">
+        <label>Greedy</label>
+
+        <input type="checkbox" id="greedy">
+
+        Always select the highest probability token
+    </div>
+
+    <div class="knob">
+        <label>Temperature</label>
+
+        <input type="range"
+               id="T"
+               min="0.1"
+               max="2"
+               step="0.1"
+               value="0.7"
+               oninput="Tv.textContent=this.value">
+
+        <span id="Tv">0.7</span>
+    </div>
+
+    <div class="knob">
+        <label>Top-K</label>
+
+        <input type="range"
+               id="K"
+               min="0"
+               max="50"
+               step="1"
+               value="0"
+               oninput="Kv.textContent=this.value==0?'off':this.value">
+
+        <span id="Kv">off</span>
+    </div>
+
+    <div class="knob">
+        <label>Top-P</label>
+
+        <input type="range"
+               id="P"
+               min="0.1"
+               max="1"
+               step="0.05"
+               value="1"
+               oninput="Pv.textContent=this.value==1?'off':this.value">
+
+        <span id="Pv">off</span>
+    </div>
+
+    <button onclick="showDist()">
+        1. Show next-token probabilities
+    </button>
+
+    <button onclick="runGen()">
+        2. Generate 3 answers
+    </button>
+
+    <div id="dist"></div>
+
+    <div id="answers"></div>
+
+    <script>
+
+        const get = id => document.getElementById(id);
+
+        function knobs() {
+
+            return {
+                question: get("q").value,
+                temperature: Number(get("T").value),
+                top_k: Number(get("K").value),
+                top_p: Number(get("P").value),
+                greedy: get("greedy").checked,
+                runs: 3
+            };
+        }
+
+        async function post(url) {
+
+            const response = await fetch(url, {
+
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify(knobs())
+            });
+
+            if (!response.ok) {
+                throw new Error("Check the VS Code terminal.");
+            }
+
+            return response.json();
+        }
+
+        async function showDist() {
+
+            const dist = get("dist");
+
+            dist.textContent = "Running...";
+
+            try {
+
+                const rows = await post("/next_token");
+
+                dist.innerHTML =
+                    "<h3>Next Token Probabilities</h3>";
+
+                const table = document.createElement("table");
+
+                table.innerHTML =
+                    "<tr><th>Rank</th><th>Token</th>" +
+                    "<th>Probability</th><th>Cumulative</th>" +
+                    "<th>Kept?</th></tr>";
+
+                rows.forEach((r, i) => {
+
+                    const row = table.insertRow();
+
+                    row.className = r.kept ? "kept" : "cut";
+
+                    const values = [
+                        i + 1,
+                        JSON.stringify(r.token),
+                        r.p,
+                        r.cum,
+                        r.kept ? "Yes" : "No"
+                    ];
+
+                    values.forEach(value => {
+                        row.insertCell().textContent = value;
+                    });
+                });
+
+                dist.appendChild(table);
+
+            } catch (error) {
+
+                dist.textContent = error.message;
+            }
+        }
+
+        async function runGen() {
+
+            const answers = get("answers");
+
+            answers.textContent = "Generating 3 answers...";
+
+            try {
+
+                const data = await post("/generate");
+
+                answers.innerHTML = "<h3>Generated Answers</h3>";
+
+                data.forEach(o => {
+
+                    const box = document.createElement("div");
+
+                    box.className = "box";
+
+                    box.textContent =
+                        "Seed: " + o.seed +
+                        " | Words: " + o.words +
+                        " | Time: " + o.seconds + " s" +
+                        " | Label: " + o.label +
+                        "\n\n" + o.answer;
+
+                    answers.appendChild(box);
+                });
+
+            } catch (error) {
+
+                answers.textContent = error.message;
+            }
+        }
+
+        fetch("/questions")
+            .then(response => response.json())
+            .then(questions => {
+
+                questions.forEach(question => {
+
+                    const option = document.createElement("option");
+
+                    option.textContent = question;
+
+                    option.value = question;
+
+                    option.selected = question === get("q").value;
+
+                    get("pick").appendChild(option);
+                });
+            });
+
+    </script>
+
+</body>
+</html>
