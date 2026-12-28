@@ -1,0 +1,2 @@
+# pathlib is included in Python 3
+# No external dependencies required
